@@ -1,0 +1,10 @@
+__pycache__/
+zen4_prefetch_probe
+*.o
+*.csv
+*.gz
+*.zip
+*.json
+environment.txt
+results/
+**/sample_*
