@@ -9,14 +9,27 @@ assert window({0:'fast',1:'border',2:'fast'})==('>=1',[2])
 with tempfile.TemporaryDirectory() as temp:
     d=Path(temp)
     (d/'calibration.csv').write_text('role,latency_cycles\n'+'hot,50\ncold,275\n'*100)
-    for i in range(3):
-        with (d/f'sample_{i}.csv').open('w',newline='') as f:
-            out=csv.writer(f)
-            out.writerow('mode train_step stride_pages line_stride region_lines trial probe probe_addr latency_cycles source role cpu base_page rotate'.split())
-            for j in range(100):
-                out.writerow(['stride',4,1,0,0,j,0,4,50 if j<95 else 275,'load','candidate',2,0,0])
+    import json,gzip
+    jobs=[]
+    for src in ('load','none'):
+        for policy in ('fixed','blocked','shuffled'):
+            for i in range(3):
+                with gzip.open(d/f'sample_{len(jobs):06}.csv.gz','wt',newline='') as f:
+                    jobs.append([src,'stride',4,1,0,0,i,policy])
+                    out=csv.writer(f)
+                    out.writerow('mode train_step stride_pages trial probe latency_cycles source role cpu base_page policy variant rep'.split())
+                    for j in range(100):
+                        base=0 if policy=='fixed' else (j//25 if policy=='blocked' else j%4)*97
+                        fast=src=='load' and policy=='shuffled'
+                        out.writerow(['stride',4,1,j,0,50 if fast else 275,src,'candidate',2,base,policy,0,i])
+    (d/'manifest.json').write_text(json.dumps(dict(cpu=2,trials=100,jobs=jobs)))
     analyze(d)
-    assert read(d/'summary.csv')[0]['status']=='fast'
+    row=next(r for r in read(d/'summary.csv') if r['source']=='load' and r['policy']=='shuffled')
+    assert row['status']=='fast' and float(row['vs_blocked_pp'])==100
+    (d/'sample_000000.csv.gz').unlink()
+    try: analyze(d)
+    except ValueError as e: assert 'incomplete matrix' in str(e)
+    else: raise AssertionError('missing data accepted')
 print('analysis tests passed')
 if '--analysis-only' in sys.argv: sys.exit(0)
 def check(*args,fail=False):
@@ -39,4 +52,7 @@ check('--mode','region','--line-stride','2',fail=True)
 check('--probe','511',fail=True)
 check('--mode','region','--probe','64',fail=True)
 check('--probe','oops',fail=True)
+assert check('--mode','replay','--variant','1','--probe','61')['role']=='footprint'
+for policy in ['blocked','shuffled']: assert check('--base',policy)['policy']==policy
+check('--base','blocked','--trials','5',fail=True)
 print('native tests passed')

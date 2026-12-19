@@ -33,38 +33,60 @@ def analyze(folder):
     cut=(lo+hi)/2
     print('threshold',cut,'TSC ticks')
     data=defaultdict(dict)
-    files=sorted(folder.glob('sample_*.csv'))
-    manifest=folder/'expected.txt'
-    trials=None
-    if manifest.exists():
-        count,trials=map(int,manifest.read_text().split())
-        if len(files)!=count: raise ValueError('incomplete matrix')
-    for path in files:
-        rows=read(path)
-        if trials and (len(rows)!=trials or any(int(r['trial'])!=i for i,r in enumerate(rows))): raise ValueError(f'incomplete trial sequence: {path}')
-        if len({r['probe'] for r in rows})!=1: raise ValueError('mixed probes')
-        r=rows[0]
-        key=tuple(r[k] for k in 'mode source train_step stride_pages line_stride region_lines cpu rotate'.split())
-        q=int(r['probe'])
-        vals=[int(v['latency_cycles']) for v in rows]
-        role=r['role']
-        rates=[sum(x<t for x in vals)/len(vals) for t in (cut,200)]
-        cell=data[key].setdefault(q,[role,[],[],[]])
-        cell[1].append(rates[0]); cell[2].append(rates[1]); cell[3].extend(vals)
+    import gzip,json
+    from collections import Counter
+    meta=json.loads((folder/'manifest.json').read_text())
+    jobs=meta['jobs']
+    if len(set(map(tuple,jobs)))!=len(jobs): raise ValueError('duplicate job')
+    if len(list(folder.glob('sample_*.csv.gz')))!=len(jobs): raise ValueError('incomplete matrix')
+    for i,job in enumerate(jobs):
+        path=folder/f'sample_{i:06}.csv.gz'
+        with gzip.open(path,'rt',newline='') as f: rows=list(csv.DictReader(f))
+        n=meta['trials']
+        if len(rows)!=n: raise ValueError(f'incomplete: {path}')
+        src,m,t,s,q,v,rep,policy=job
+        expected=[src,m,t,s if m=='stride' else 0,q,v,rep,policy,meta['cpu']]
+        cols='source mode train_step stride_pages probe variant rep policy cpu'.split()
+        signature=dict(zip(cols,map(str,expected)))
+        for j,row in enumerate(rows):
+            if int(row['trial'])!=j or any(row[k]!=x for k,x in signature.items()):
+                raise ValueError(f'wrong sample {path}, row {j}')
+        bases=Counter(int(row['base_page']) for row in rows)
+        if policy in ('blocked','shuffled') and bases!={k*97:n//4 for k in range(4)}:
+            raise ValueError('unmatched bases')
+        if policy=='fixed' and set(bases)!={0}: raise ValueError('wrong fixed base')
+        role=rows[0]['role']
+        key=(m,t,s if m=='stride' else 0,q,v,src,policy)
+        vals=[int(r['latency_cycles']) for r in rows]
+        data[key][rep]=(role,sum(x<cut for x in vals)/n,sum(x<200 for x in vals)/n,st.median(vals))
     if not data: raise ValueError('no samples')
+    def diff(key,other):
+        a,b=data[key],data.get(other,{})
+        if a.keys()!=b.keys(): return ''
+        return round(100*st.mean(a[j][1]-b[j][1] for j in a),3)
+    groups=defaultdict(dict)
     with (folder/'summary.csv').open('w',newline='') as f:
         out=csv.writer(f)
-        out.writerow('mode source T s line_stride region_lines cpu rotate q role runs n median_ticks threshold fast_rate min max rate200 status'.split())
-        for key,cells in sorted(data.items()):
-            points={}
-            for q,(role,rates,old,vals) in sorted(cells.items()):
-                label='direct' if role=='direct' else classify(rates)
-                points[q]=label
-                out.writerow([*key,q,role,len(rates),len(vals),st.median(vals),cut,
-                              st.mean(rates),min(rates),max(rates),st.mean(old),label])
-            if key[0]=='stride':
+        out.writerow('mode T s q variant source policy role runs threshold fast_rate min max rate200 median_of_medians status vs_none_pp vs_fixed_pp vs_blocked_pp vs_original_pp'.split())
+        for key,byrep in sorted(data.items()):
+            m,t,s,q,v,src,pol=key
+            roles,rates,old,med=zip(*byrep.values())
+            if len(set(roles))!=1: raise ValueError('inconsistent role')
+            role=roles[0]
+            status='direct' if role=='direct' else classify(rates)
+            groups[m,t,s,v,src,pol][q]=status
+            other=(m,t,s,q,0,src,pol)
+            out.writerow([*key,role,len(rates),cut,st.mean(rates),min(rates),max(rates),st.mean(old),
+                          st.median(med),status,diff(key,(*key[:5],'none',pol)),
+                          diff(key,(*key[:-1],'fixed')),diff(key,(*key[:-1],'blocked')),
+                          diff(key,other) if v and role!='direct' and data.get(other,{}).get(0,[''])[0]!='direct' else ''])
+    with (folder/'windows.csv').open('w',newline='') as f:
+        out=csv.writer(f)
+        out.writerow('T s source policy prefix later_fast'.split())
+        for (m,t,s,v,src,pol),points in sorted(groups.items()):
+            if m=='stride':
                 size,far=window(points)
-                print(*key[:4],'prefix',size,'later fast',far)
-            else:
-                print(*key[:3],'fast excluding direct',[q for q,v in points.items() if v=='fast'])
+                out.writerow([t,s,src,pol,size,far])
+                if t==4 and s==1 and src=='load': print('T4 s1 load',pol,size,points.get(0))
+    print(folder/'summary.csv')
 if __name__=='__main__': analyze(sys.argv[1])

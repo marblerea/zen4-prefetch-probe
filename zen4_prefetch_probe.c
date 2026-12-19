@@ -43,13 +43,18 @@ static __attribute__((noinline)) uint64_t measure(unsigned char *p){
 }
 int main(int argc,char **argv){
     const char *mode="stride", *src="load", *file=NULL;
+    const char *policy="fixed";
+    int variant=0,rep=0;
     int T=8,s=1,l=1,R=64,q=-1,n=300,cpu=-1,rotate=0;
     for(int i=1;i<argc;i++){
         const char *key=argv[i];
-        if(!strcmp(key,"--rotate")){rotate=1; continue;}
+        if(!strcmp(key,"--rotate")){policy="rotate"; continue;}
         if(++i==argc) FAIL("missing option value");
         char *v=argv[i];
-        if(!strcmp(key,"--mode")) mode=v;
+        if(!strcmp(key,"--base")) policy=v;
+        else if(!strcmp(key,"--variant")) variant=number(v,0,1);
+        else if(!strcmp(key,"--rep")) rep=number(v,0,999);
+        else if(!strcmp(key,"--mode")) mode=v;
         else if(!strcmp(key,"--source")) src=v;
         else if(!strcmp(key,"--train-step")) T=number(v,1,128);
         else if(!strcmp(key,"--stride-pages")) s=number(v,1,511);
@@ -74,6 +79,13 @@ int main(int argc,char **argv){
     for(int j=0;j<8;j++) if(!strcmp(src,names[j])) op=ops[j];
     if(!op) FAIL("invalid source");
     int pattern[]={0,3,7,8,12,15,19,20,27,31,36,40,45,51,57,63};
+    if(variant && (stride||cal||R!=64||l!=1)) FAIL("variant requires default page layout");
+    if(variant) for(int j=1;j<16;j++) pattern[j]=64-pattern[j];
+    int blocked=!strcmp(policy,"blocked"), shuffled=!strcmp(policy,"shuffled");
+    rotate=strcmp(policy,"fixed")!=0;
+    if(rotate && !blocked && !shuffled && strcmp(policy,"rotate")) FAIL("invalid base policy");
+    int span=stride?(T+q)*s+1:replay?T+1:1;
+    if((blocked||shuffled) && (span>64 || n%4)) FAIL("matched pools require span<=64 and trials divisible by 4");
     int used[64]={0};
     if(!stride && !cal) for(int j=0;j<16;j++){
         pattern[j]=pattern[j]*l%R;
@@ -91,7 +103,7 @@ int main(int argc,char **argv){
     memset(mem,1,bytes);
     FILE *out=file?fopen(file,"wx"):stdout;
     if(!out){perror(file);return 1;}
-    fprintf(out,"mode,train_step,stride_pages,line_stride,region_lines,trial,probe,probe_addr,latency_cycles,source,role,cpu,base_page,rotate\n");
+    fprintf(out,"mode,train_step,stride_pages,line_stride,region_lines,trial,probe,probe_addr,latency_cycles,source,role,cpu,base_page,rotate,policy,variant,rep\n");
     int order[128];
     unsigned seed=42;
     for(int j=0;j<T;j++){
@@ -101,9 +113,21 @@ int main(int argc,char **argv){
         order[k]=j+1;
     }
     int addr=stride?(T+q)*s:q;
-    int span=stride?addr+1:replay?T+1:1;
+    // Both matched arms visit exactly the same four relative bases.
+    int *bases=calloc((size_t)n,sizeof *bases);
+    if(!bases) FAIL("allocation failed");
     for(int i=0;i<n;i++){
-        int base=rotate?(int)(((uint64_t)i*2654435761u % 4294967296ULL) % (N-span+1)):0;
+        if(blocked||shuffled) bases[i]=((i/(n/4)+rep)%4)*97;
+        else if(rotate) bases[i]=(int)(((uint64_t)i*2654435761u % 4294967296ULL) % (N-span+1));
+    }
+    seed=12345u+rep;
+    if(shuffled) for(int i=n-1;i>0;i--){
+        seed=1664525u*seed+1013904223u;
+        int j=(int)((uint64_t)seed*(i+1)>>32);
+        int t=bases[i];bases[i]=bases[j];bases[j]=t;
+    }
+    for(int i=0;i<n;i++){
+        int base=bases[i];
         unsigned char *b=mem+base*PAGE;
         unsigned char *target=b+addr*(stride?PAGE:LINE);
         const char *role="candidate";
@@ -130,10 +154,11 @@ int main(int argc,char **argv){
         }
         _mm_mfence();
         uint64_t dt=measure(target);
-        fprintf(out,"%s,%d,%d,%d,%d,%d,%d,%d,%llu,%s,%s,%d,%d,%d\n",
+        fprintf(out,"%s,%d,%d,%d,%d,%d,%d,%d,%llu,%s,%s,%d,%d,%d,%s,%d,%d\n",
             mode,T,stride?s:0,stride?0:l,stride?0:R,i,q,addr,
-            (unsigned long long)dt,src,role,cpu,base,rotate);
+            (unsigned long long)dt,src,role,cpu,base,rotate,policy,variant,rep);
     }
+    free(bases);
     munmap(mem,bytes);
     if(fflush(out)||ferror(out)||fclose(out)){perror("output");return 1;}
     return 0;
