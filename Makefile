@@ -1,7 +1,8 @@
-CC ?= gcc
-CFLAGS ?= -O2 -march=native -Wall -Wextra -std=gnu11
-all: zen4_prefetch_probe
+CFLAGS ?= -O2 -Wall -Wextra -std=gnu11
 zen4_prefetch_probe: zen4_prefetch_probe.c
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) $< -o $@
+.PHONY: clean check
 clean:
-	rm -f zen4_prefetch_probe *.csv
+	rm -f zen4_prefetch_probe
+check: zen4_prefetch_probe
+	python3 test.py
