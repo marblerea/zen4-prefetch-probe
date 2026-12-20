@@ -17,3 +17,9 @@
 ## v3 实测归档
 
 Zen4 原生完成 check01（864 进程）与 sources01（32256 进程：八源 × T3/4/8/12 × s1/3 × q0–9，region/replay q0–63，四基址策略 × 3 轮 × 300 次）。标定 hot P95 50、cold P05 250，阈值 150 TSC ticks。none 1344 点全 slow；load T4 s1 q0 的 fast_rate 为 fixed 0.02、blocked 0.03、shuffled 0.74、rotate 1.00；t1/t2 在 stride 模式 640 点全 slow。剩余限制：同进程 300 次 trial 复用同一 stride，预取器表项从未被驱逐，测得的是稳态而非学习；blocked 与 shuffled 用同一组相对页仅顺序不同却差 0.03 对 0.74，基址策略与同页连击长度混淆；缺错误 stride 的阴性对照，fast 不能单独归因于 stride 预测；s=1 在 q4 断崖而 s=3 到 q9 未封顶，窗口未测完；t1/t2 需 objdump 与短距阳性对照复核后才能写入结论。归档仅含 summary.csv、windows.csv、calibration.csv，原始样本留本地。
+
+## v4
+
+V3 的 Load T4 s1 q0 shuffled 为 74%，汇总不能证明逐 trial 对应关系，也不能证明表项从未被驱逐。V4 记录切换、连击位置和首轮，加入固定块长与统一基址范围。加入非序列目标、乱序训练、同址操作、仅起始行和镜像配对分析。补充周期标定、样本校验、续跑与窗口扫描。V3 数据不覆盖。
+
+验证包括 Linux x86-64 交叉编译、合成统计回归、Windows 临时适配层的采集分析、损坏恢复和边界测试。Linux 原生与 Zen4 实测待验证。模式差值只能支持行为相关性。

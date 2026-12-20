@@ -55,4 +55,23 @@ check('--probe','oops',fail=True)
 assert check('--mode','replay','--variant','1','--probe','61')['role']=='footprint'
 for policy in ['blocked','shuffled']: assert check('--base',policy)['policy']==policy
 check('--base','blocked','--trials','5',fail=True)
+assert check('--arm','off')['target_line']=='17'
+assert check('--arm','off','--stride-pages','3')['probe_addr']=='23'
+assert check('--arm','broken')['probe_addr']=='8'
+assert check('--arm','anchor','--mode','replay','--probe','3')['role']=='candidate'
+assert check('--arm','direct','--train-step','1')['probe_addr']=='0'
+check('--arm','broken','--train-step','2',fail=True)
+check('--arm','anchor',fail=True)
+check('--base','run5',fail=True)
+def sequence(policy,*args):
+    raw=subprocess.check_output(['./zen4_prefetch_probe','--trials','300','--base',policy,*args],text=True)
+    return list(csv.DictReader(raw.splitlines()))
+for policy,count in [('fixed',0),('run1',299),('run5',59),('run15',19),('blocked',3),('shuffled',219)]:
+    rows=sequence(policy)
+    assert rows[0]['transition']=='first'
+    assert sum(r['transition']=='switch' for r in rows)==count
+assert [r['base_page'] for r in sequence('rotate')]==[r['base_page'] for r in sequence('rotate','--train-step','4','--stride-pages','3','--probe','15')]
+for policy in ['fixed','blocked','run1','run5','run15','rotate','shuffled']:
+    rows=sequence(policy,'--train-step','12','--stride-pages','3','--probe','15')
+    assert all(int(r['base_page'])+int(r['probe_addr'])<512 for r in rows)
 print('native tests passed')

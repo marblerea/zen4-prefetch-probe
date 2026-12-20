@@ -1,31 +1,33 @@
-# Zen4 数据预取 V3
+# Zen4 数据预取实验 V4
 
-在 Linux x86-64 原生环境解压，使用 GCC、make、lscpu、Python 3.8+，4 KiB 页。输出放可执行文件系统。无需 sudo。
+Linux x86-64 原生环境，4 KiB 页，GCC、make、Python 3.8+、lscpu、binutils。使用允许执行程序的本地磁盘，普通用户即可。V3 历史代码见 v3 标签，sources01 是 V3 汇总，legacy 为早期脚本。
+
+## 先做诊断
 
 ~~~bash
-cd v3
 make check
-python3 run.py check01 --cpu 2 --diagnostic
-python3 run.py sources01 --cpu 2 --sources load store t0 t1 t2 nta w none
-python3 analyze.py sources01
+python3 run.py v4_check --cpu 2 --diagnostic
 ~~~
 
-CPU 2 沿用存档，省略时选择允许的最小 CPU。输出目录必须是新目录。--bios 只记录标签。记录 SMT 兄弟是否空闲、后台负载和电源策略。environment.txt 仅含频率快照。实验间保持条件一致。每个点三个独立进程，每进程 300 次，每次仅一个 probe。默认运行后自动分析。诊断版 864 个进程，仅测 stride q0 和页内 0/1/3/11/26/39/61，不能估计完整窗口。八源常规版 32256 个进程，预留磁盘空间和文件数。先检查诊断版。
+默认 load 和 none，三轮，每进程 300 次，3570 个采样进程。CPU 2 不可用时省略 --cpu。输出目录需为新目录。中断后在原命令末尾加 --resume，配置、主机、源码与归档二进制必须一致。每完成一次采集写压缩样本、SHA256 和结束时间。重跑缺失或校验失败的样本，勿并发写同一目录。续跑沿用原校准块，长时间中断需单独记录。--bios 只记录标签。
 
-## 变量和对照
+## 正式实验
 
-- fixed 固定相对页 0。rotate 保留 V2 算式，序列随 T、s、q 变化。blocked 和 shuffled 每轮都等量使用相对页 0/97/194/291，前者分块，后者按重复编号确定性洗牌。每组参数内随机排列四种策略，分别起进程。等量仅指相对页，物理页和进程状态没有配对。两组差异可提示顺序敏感性，不能单独证明原因。四策略要求 trials 为 4 的倍数，匹配组跨度不超过 64 页。
-- stride 的 T 是操作次数，q0 是第一个未访问步长点。常规 T=3/4/8/12，s=1/3，q=0…9。扩展扫描用 python3 run.py long01 --full --bases fixed rotate，T=1…13，s=1…8，q=0…15。
-- region 在同页重复 T 轮 16 行，replay 在 T 个其他页各训练一次，测试页只对第 0 行发出操作。默认 T=4。variant 0 沿用原图案，1 保留第 0 行并将其他行 j 映射为 64-j。比较同一行两种图案，另核对镜像位置。direct 是显式操作，footprint 是其他页训练过的偏移。直接访问不能当作预测证据。候选行随图案移动比固定在同一位置更支持空间相关，阴性仅适用于本协议。
-- load 和 none 自动纳入。各源使用各自的静态指令，训练和最后触发操作同源，因此只检验整个访问序列的效果。Store 写分配、软件提示是否执行、PC 和时序均可能影响比较。未独立控制硬件开关或分源 PMU 时，不将模式名等同硬件归因，不推断 L1/L2 或具体索引。
+~~~bash
+python3 run.py v4_main --cpu 2
+python3 run.py v4_sources --cpu 2 --sources load store t0 t1 t2 nta w none --bases fixed shuffled rotate
+python3 analyze.py v4_main
+~~~
 
-## 验收
+常规矩阵 T=3/4/8/12、s=1/3、q=0…15，region/replay T=4 扫全部 64 行。上述两次分别为 29610 和 50760 个采样进程，注意磁盘空间及文件数。诊断仅扫 stride q0 和页内 12 个偏移，不能估完整窗口。可选 --full --bases fixed 扫 T1…13、s1…8、q0…15，页内 T=1/2/3/4/6/8/12。扩展模式只支持固定基址。
 
-1. make check 通过，manifest.json 与 gzip 样本逐条一致。归档整个输出目录。校准热 P95 必须低于冷 P05，否则不判。latency_cycles 实为 TSC ticks。
-2. summary.csv 的 fast_rate 用冷热中点，rate200 用固定 200，均为 0…1。至少三轮、极差≤20 个百分点且每轮>55% 为 fast，每轮<45% 为 slow，其余看 border、unstable、single/partial。vs_*_pp 为当前减对照的平均百分点差，空白表示无可比对照。优先核对 none 是否低、load 直接行是否快，若异常暂停解释。
-3. 对 T4 s1 q0 同时查看四组 min/max、rate200 和 vs_blocked_pp。检查 T3 阴性、T8/T12 变化。windows.csv 从 q0 连续计数，遇不确定或扫描上限只报下界，远端快点单列。窗口以步长点计数。结果不要求符合某个预设值。
-4. 运行 python3 audit.py 仅用于原归档目录结构下复核旧数据。独立拷贝到 Linux 无需运行。audit.csv 是旧数据复算，非 V3 实测。
+## 如何判断
 
-## Git 版本说明
+1. 查看 drift.csv。启动时与每 500 个采样进程各标定一次。summary.csv 的 fast_rate 沿用首个阈值，local_rate 使用所在块阈值，rate200 便于复核旧结果。检查 none 背景、load 的 direct 和各软件提示的 direct。direct 是同一行上的单次操作后计时，低响应也可能是提示尚未完成。assembly.txt 在安装 objdump 时自动生成。环境快照见 environment.txt。
+2. transitions.csv 按重复编号分列标准 stride q0 的 first、switch、repeat 和连续位置，position_16 合并第16次及以后。位置与切换是两种分组，不可相加。Wilson 区间仅作独立样本假设下的描述。contrasts.csv 中 switch_minus_repeat 是同一进程两类低延迟率之差，缺一类不报差值。先看 T4 s1 shuffled，再看 run5/15 和 blocked。first 是进程内首次，无法保证硬件状态重置。
+3. fixed 固定页0。run1/5/15 和 blocked 按 0/97/194/291 四个基址循环，块长分别为1/5/15和 trials/4，shuffled 使用等量洗牌。默认 trials 需为60倍数。rotate 对所有参数固定预留96页，基址序列与 V3 不同。比较的是相对页，独立进程物理映射未配对。
+4. summary.csv 中 arm=standard 的 vs_broken_pp 比较同一目标、同一训练集合、交换前两次访问的结果。较长 T 可能重新形成步长。vs_off_pp 比较相同训练下的非序列目标，s>1 用预测页前一页，s=1 在同页偏移17行。两项均为正且跨轮稳定才支持规律相关性。windows.csv 只统计标准臂连续 fast 前缀，>= 为下界。
+5. region 为同页重复，直接行排除。replay 在其他页训练后仅对目标页第0行发起操作。vs_anchor_pp 减去只访问第0行的响应。contrasts.csv 排除0、1行，以同一偏移在两种镜像图案中分别属于 footprint 和 candidate 的点配对，trained_minus_untrained 衡量图案选择性，trained_minus_anchor 衡量相对仅访问起始行的增量。诊断仅有少量配对，正式实验再判断。所有 pp 为百分点。重点核对第1行以及35/41/47/53/59是否同样出现在对照。
+6. 每点至少三轮、极差不超过20个百分点、各轮均高于55%为 fast，均低于45%为 slow。三轮并非严格独立，保留 min/max。训练与最后操作同源，统一普通 load 计时。上述对照区分行为，无法独立确认硬件模块、缓存层级或表项容量。若平台支持独立开关，固定其他条件重复对照并记录。未测 SMT 兄弟负载。
 
-克隆后在仓库根目录执行上述命令，跳过 cd v3。legacy 仅为 V1 历史脚本，切勿作为当前版本运行。audit.py 需要本地归档目录结构。见 [版本记录](CHANGELOG.md) 和 [复核记录](复核记录.md)。
+建议回传 summary.csv、windows.csv、contrasts.csv、transitions.csv、drift.csv 和 calibration.csv。保留原始样本。公开仓库请勿上传主机信息和原始日志。

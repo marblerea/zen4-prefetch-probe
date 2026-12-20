@@ -45,13 +45,15 @@ int main(int argc,char **argv){
     const char *mode="stride", *src="load", *file=NULL;
     const char *policy="fixed";
     int variant=0,rep=0;
+    const char *arm="standard";
     int T=8,s=1,l=1,R=64,q=-1,n=300,cpu=-1,rotate=0;
     for(int i=1;i<argc;i++){
         const char *key=argv[i];
         if(!strcmp(key,"--rotate")){policy="rotate"; continue;}
         if(++i==argc) FAIL("missing option value");
         char *v=argv[i];
-        if(!strcmp(key,"--base")) policy=v;
+        if(!strcmp(key,"--arm")) arm=v;
+        else if(!strcmp(key,"--base")) policy=v;
         else if(!strcmp(key,"--variant")) variant=number(v,0,1);
         else if(!strcmp(key,"--rep")) rep=number(v,0,999);
         else if(!strcmp(key,"--mode")) mode=v;
@@ -82,10 +84,19 @@ int main(int argc,char **argv){
     if(variant && (stride||cal||R!=64||l!=1)) FAIL("variant requires default page layout");
     if(variant) for(int j=1;j<16;j++) pattern[j]=64-pattern[j];
     int blocked=!strcmp(policy,"blocked"), shuffled=!strcmp(policy,"shuffled");
+    int burst=!strcmp(policy,"run1")?1:!strcmp(policy,"run5")?5:!strcmp(policy,"run15")?15:0;
+    int broken=!strcmp(arm,"broken"), off=!strcmp(arm,"off"), anchor=!strcmp(arm,"anchor");
+    int direct=!strcmp(arm,"direct");
+    if(strcmp(arm,"standard") && !(stride && (broken||off||direct)) && !(replay && anchor))
+        FAIL("invalid arm");
+    if(broken && T<3) FAIL("broken requires T>=3");
+    if(direct && (q||T!=1)) FAIL("direct requires T1 q0");
+    if(burst && n%(4*burst)) FAIL("unbalanced run length");
     rotate=strcmp(policy,"fixed")!=0;
-    if(rotate && !blocked && !shuffled && strcmp(policy,"rotate")) FAIL("invalid base policy");
+    if(rotate && !burst && !blocked && !shuffled && strcmp(policy,"rotate")) FAIL("invalid base policy");
     int span=stride?(T+q)*s+1:replay?T+1:1;
-    if((blocked||shuffled) && (span>64 || n%4)) FAIL("matched pools require span<=64 and trials divisible by 4");
+    if(rotate && span>96) FAIL("base range exceeded");
+    if((blocked||shuffled) && n%4) FAIL("matched pools require span<=96 and trials divisible by 4");
     int used[64]={0};
     if(!stride && !cal) for(int j=0;j<16;j++){
         pattern[j]=pattern[j]*l%R;
@@ -103,7 +114,7 @@ int main(int argc,char **argv){
     memset(mem,1,bytes);
     FILE *out=file?fopen(file,"wx"):stdout;
     if(!out){perror(file);return 1;}
-    fprintf(out,"mode,train_step,stride_pages,line_stride,region_lines,trial,probe,probe_addr,latency_cycles,source,role,cpu,base_page,rotate,policy,variant,rep\n");
+    fprintf(out,"mode,train_step,stride_pages,line_stride,region_lines,trial,probe,probe_addr,latency_cycles,source,role,cpu,base_page,rotate,policy,variant,rep,arm,prev_page,transition,run_pos,target_line\n");
     int order[128];
     unsigned seed=42;
     for(int j=0;j<T;j++){
@@ -113,12 +124,17 @@ int main(int argc,char **argv){
         order[k]=j+1;
     }
     int addr=stride?(T+q)*s:q;
-    // Both matched arms visit exactly the same four relative bases.
+    // Hold the training sequence constant for off-grid tests.
+    if(off && s>1) addr--;
+    if(direct) addr=0;
+    int offset=off && s==1 ? 17 : 0;
+    // Matched schedules visit exactly the same four relative bases.
     int *bases=calloc((size_t)n,sizeof *bases);
     if(!bases) FAIL("allocation failed");
     for(int i=0;i<n;i++){
-        if(blocked||shuffled) bases[i]=((i/(n/4)+rep)%4)*97;
-        else if(rotate) bases[i]=(int)(((uint64_t)i*2654435761u % 4294967296ULL) % (N-span+1));
+        if(burst) bases[i]=((i/burst+rep)%4)*97;
+        else if(blocked||shuffled) bases[i]=((i/(n/4)+rep)%4)*97;
+        else if(rotate) bases[i]=(int)(((uint64_t)i*2654435761u % 4294967296ULL) % (N-96+1));
     }
     seed=12345u+rep;
     if(shuffled) for(int i=n-1;i>0;i--){
@@ -126,10 +142,13 @@ int main(int argc,char **argv){
         int j=(int)((uint64_t)seed*(i+1)>>32);
         int t=bases[i];bases[i]=bases[j];bases[j]=t;
     }
+    int pos=0;
     for(int i=0;i<n;i++){
-        int base=bases[i];
+        int base=bases[i],prev=i?bases[i-1]:-1;
+        pos=base==prev ? pos+1 : 1;
+        const char *transition=!i?"first":base==prev?"repeat":"switch";
         unsigned char *b=mem+base*PAGE;
-        unsigned char *target=b+addr*(stride?PAGE:LINE);
+        unsigned char *target=b+addr*(stride?PAGE:LINE)+offset*LINE;
         const char *role="candidate";
         if(cal){
             _mm_clflush(target);
@@ -139,24 +158,30 @@ int main(int argc,char **argv){
             for(int k=0;k<T;k++) _mm_clflush(b+k*s*PAGE);
             _mm_clflush(target);
             _mm_mfence();
-            for(int k=0;k<T;k++) op(b+k*s*PAGE);
+            // Swap first two accesses, preserving footprint, last address and target.
+            for(int k=0;k<T;k++){
+                int index=(broken && k<2)?1-k:k;
+                op(b+index*s*PAGE);
+            }
+            if(direct) role="direct";
         }else{
             for(int k=0;k<span*PAGE;k+=LINE) _mm_clflush(b+k);
             _mm_mfence();
             // Replay trains separate pages and uses the same instruction for the anchor.
-            for(int r=0;r<T;r++){
+            for(int r=0;!anchor && r<T;r++){
                 int page=replay?order[r]:0;
                 for(int j=0;j<16;j++) op(b+page*PAGE+pattern[j]*LINE);
             }
             if(replay){_mm_mfence();op(b);}
             if(op!=none && (replay?q==0:used[q])) role="direct";
-            else if(replay && used[q]) role="footprint";
+            else if(replay && !anchor && used[q]) role="footprint";
         }
         _mm_mfence();
         uint64_t dt=measure(target);
-        fprintf(out,"%s,%d,%d,%d,%d,%d,%d,%d,%llu,%s,%s,%d,%d,%d,%s,%d,%d\n",
+        fprintf(out,"%s,%d,%d,%d,%d,%d,%d,%d,%llu,%s,%s,%d,%d,%d,%s,%d,%d,%s,%d,%s,%d,%d\n",
             mode,T,stride?s:0,stride?0:l,stride?0:R,i,q,addr,
-            (unsigned long long)dt,src,role,cpu,base,rotate,policy,variant,rep);
+            (unsigned long long)dt,src,role,cpu,base,rotate,policy,variant,rep,
+            arm,prev,transition,pos,stride?offset:q);
     }
     free(bases);
     munmap(mem,bytes);
