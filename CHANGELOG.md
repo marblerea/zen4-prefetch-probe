@@ -23,3 +23,11 @@ Zen4 原生完成 check01（864 进程）与 sources01（32256 进程：八源 �
 V3 的 Load T4 s1 q0 shuffled 为 74%，汇总不能证明逐 trial 对应关系，也不能证明表项从未被驱逐。V4 记录切换、连击位置和首轮，加入固定块长与统一基址范围。加入非序列目标、乱序训练、同址操作、仅起始行和镜像配对分析。补充周期标定、样本校验、续跑与窗口扫描。V3 数据不覆盖。
 
 验证包括 Linux x86-64 交叉编译、合成统计回归、Windows 临时适配层的采集分析、损坏恢复和边界测试。Linux 原生与 Zen4 实测待验证。模式差值只能支持行为相关性。
+
+## v4 实测归档
+
+Zen4 原生完成 check（3570 进程）、main（29610 进程：load/none、T3/4/8/12、s1/3、q0–15、三臂，region/replay q0–63，七种基址策略，3 轮 300 次）与 sources（50760 进程：八源同矩阵，fixed/shuffled/rotate）。标定 hot P95 75、cold P05 250，阈值 162.5 TSC ticks，60 个块中少数冷端漂到 225（阈值 150）。三组分别耗时 10.9、86.7、149.9 秒。
+
+证据：T4 s1 load 按切换位置分解后，换页后首次访问全快（rotate/run1 299/299，shuffled 219/219，run5 59/59，blocked 3/3），同页连续仅 1.7–5.0%，fast_rate 与切换占比吻合（shuffled 75.4% 对 219/299 + 5.0%×80）。fixed 2.7%、blocked 10.8%、run15 9.0%，同页连续 2.3–2.5%。T3 全 0%；T8 同页连续升至 58–93%；T12 为 97–100%。contrasts 的 switch_minus_repeat 在 T4 均值 +91.3pp（最高 +100），T3/8/12 仅 0.3/3.5/0.9pp。t1/t2 全 0%，与 none 一致；store 各轮极差大，未定。replay 的 trained_minus_untrained 均值 +0.07pp、trained_minus_anchor −0.89pp，无图案选择性。删两样本后 --resume 只重跑缺失项并重新分析，配置或二进制不符则拒绝。
+
+剩余限制：V3 的 rotate/run1 高值实为换页首次访问的采样偏差，T4 的 stride 相关只能由 T8 起的同页连续数据支持；切换效应本身无法区分 TLB、页迁移与预取未完成，三臂的 broken/off 也受切换位置影响，不能作为独立阴性对照；单进程 300 次仍复用同一 stride；sources 与 main 的 fixed T4 同页连续率分别 66.2% 与 2.3%，跨运行不稳，需重复；未测 SMT 负载。归档含 summary、windows、contrasts、transitions、drift、calibration，原始样本留本地。
