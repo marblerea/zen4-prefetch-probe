@@ -70,10 +70,14 @@ V6 独立复测的 T1/T2 在 24 组中均为 100%，八源实验的单次直接�
 
 ## v7 实测归档
 
-Zen4 原生完成。test_direct7.py 报 direct7 synthetic tests passed；direct7.py 跑 12 轮 × original（每源独立进程）、blocked（按源整块 300 次）、mixed（25 次轮转）三种顺序，源为 load、none、t0、t1、t2，间隙 0、100、300、1000、3000，每格 300 次，共 660 行，耗时 1.6 秒。两版二进制哈希、汇编与 CPU 环境落在 environment.txt；original 与 blocked 的 controls_ok 全为 1，mixed 全为 0。
+Zen4 原生完成。test_direct7.py 报 direct7 synthetic tests passed；direct7.py 跑 12 轮 × original（每源独立进程）、blocked（按源整块 300 次）、mixed（25 次轮转）三种顺序，源为 load、none、t0、t1、t2，间隙 0、100、300、1000、3000，每格 300 次，共 660 行，耗时 1.6 秒。两版二进制哈希、汇编与 CPU 环境落在 environment.txt；按轮次和间隔统计，original 对照通过 12/12，blocked 通过 55/60，mixed 全为 0。
 
-证据：三种顺序下 T1、T2 都与 none 同分布，与 load、T0 完全分离。original 的 fast_rate：load 1.00（中位 50）、T0 1.00（50）、T1 0.00（269）、T2 0.00（275）、none 0.00（271）。blocked：load 与 T0 恒为 1.00，T1 0.01–0.04（242–273）、T2 0.00–0.02（238–275）、none 0.00–0.03（231–273）；间隙从 0 增到 3000 时三者一起从约 240 升到约 275，load 与 T0 只升 10 ticks。mixed：T1 0.34–0.36、T2 0.34–0.36、none 0.35–0.37，中位 223–256 几乎重合，而 load 与 T0 仍 1.00；mixed 的 controls_ok 为 0 正是 none 在该顺序下不冷，说明 25 次轮转有跨样本残留，该顺序只能同顺序横向比较。
+证据：三种顺序下 T1、T2 与 none 总体低延迟率接近，与 load、T0 完全分离。original 的 fast_rate：load 1.00（中位 50）、T0 1.00（50）、T1 0.00（269）、T2 0.00（275）、none 0.00（271）。blocked：load 与 T0 恒为 1.00，T1 0.01–0.04（242–273）、T2 0.00–0.02（238–275）、none 0.00–0.03（231–273）；间隙从 0 增到 3000 时三者一起从约 240 升到约 275，load 与 T0 只升 10 ticks。mixed：T1 0.34–0.36、T2 0.34–0.36、none 0.35–0.37，中位 223–256 几乎重合，而 load 与 T0 仍 1.00；mixed 的 controls_ok 为 0 正是 none 在该顺序下不冷，说明 25 次轮转有跨样本残留，该顺序只能同顺序横向比较。
 
-结论：T1/T2 后随的同址 L1 载入没有变快，与不操作无法区分。V6 记录的 1.000 出现在整轮状态翻转时，属探针与环境差异，不是指令差异，可以把"T1/T2 直接对照异常"结案为"T1/T2 不填充 L1"，而不是"时快时慢"。
+结论：V7 未见稳定的同址读取加速。V6 和 V7 的跨实验差异根因未定，单次延迟无法确认缓存层级。
 
 限制：direct 只测单次操作后同址载入，不能推断 T1/T2 在 Region 训练中的作用；mixed 的 none 基线不冷；只测 cpu 2，未测 SMT 与跨页。归档 v7_t12/direct7.csv，原始样本与汇编留本地。
+
+## V8 T1/T2 诊断
+
+V7 分块 T1 前后 50 次平均低延迟率 7.73% 和 0.37%，none 为 6.63% 和 0.13%。V8 主动安排前一组操作，分别记录计时、预取派发、L2 请求与本地 L2 供数。Windows 使用 Zig 交叉编译 Linux x86-64 musl 通过，python test_direct8.py 覆盖模拟完整矩阵、拒绝权限、失效对照与缺样。test_direct7.py、test.py --analysis-only 和 test_review.py 通过。未验证真机 PMU 可用性和硬件结论。

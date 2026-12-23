@@ -1,3 +1,22 @@
+# V8 T1/T2 与本地 L2 供数
+
+仅用于 Linux x86-64 Zen 4、4 KiB 页。需要 Python 3.8+、cc、Linux 开发头文件和 lscpu。保持频率策略不变，记录 SMT 兄弟核负载。原 V7 用 CPU 2，若不可用则去掉 --cpu 2 并记录实际核。
+
+~~~bash
+python3 test_direct8.py
+python3 direct8.py ../v8_t12 --cpu 2
+~~~
+
+使用新目录。只分享 direct8.csv（372 行）及 comparison.csv（30 行），保留环境、二进制、汇编和 raw 在本地。无 perf 权限时仍记录延迟，pmu_status 显示原因，空值代表缺测。--no-pmu 可做纯计时复查。仅统计本进程用户态，拒绝复用时间不足的计数。未自动识别 CPU 型号，其他架构不可照搬事件号。
+
+每轮 30 个独立进程，另有一个参考进程。每进程先做 300 次 previous（none/load/t0），随后对同一行做 300 次 source，前后块使用相同等待下限（0 或 3000 TSC ticks）。每次都先 flush，最后都计时读同一行，none 也会读。计数开启调用位于两块之间。跨进程状态未重置。参考进程对预热后的 256 KiB 随机指针链读取 32768 次，用于检查本地 L2 供数事件的响应。
+
+按 [Linux perf Zen 4 事件表](https://github.com/torvalds/linux/blob/master/tools/perf/pmu-events/arch/x86/amdzen4/cache.json)，dispatch（014b）统计含推测的预取派发，l2_request（0460）统计直接向 L2 的预取请求，demand_l2（0143）统计由本地 L2 提供的需求数据填充。每项除以本组操作数，可能超过 1。事件统计整个测量块，无法绑定单一地址。请求不保证填充完成，零计数也可能来自平台或事件支持问题。
+
+1. 先看 direct8.csv。比较相同 source、gap 下不同 previous 的 first50 和 last50。特别看 none 的变化，汇总筛选会排除部分历史影响大的组。
+2. comparison.csv 只纳入同轮同 previous、gap 下 Load 和 T0 的 rate200 均至少 95%、none 至多 5% 的组。valid_reps 为通过轮数。rate200 是低于 200 ticks 的比例。
+3. pmu_pairs 还要求匹配组计数完整、参考 demand_l2 超过 0.5、T0 dispatch 超过 0.8、none dispatch 低于 0.1。阈值仅作诊断。delta 列为每轮先减同条件 none，再跨轮平均。空白不可当零。若请求增加、本地供数增加且读取延迟下降，才支持 L2 供数解释。仅有请求增加无法证明命中。未单独标定 L2 请求事件。无法从本实验判断 Stride 或 Region 训练能力。
+
 # V7 只复测 T1/T2 直接目标
 
 Linux x86-64、4 KiB 页、Python 3.8+、cc、objdump、lscpu。在仓库根目录执行，保持频率策略不变并让 SMT 兄弟核尽量空闲。默认用允许的第一个 CPU，可加 --cpu 指定同一个逻辑核。
