@@ -51,3 +51,15 @@ Zen4 原生完成 check（846 进程）、sources（3384：八源诊断，10 个
 固定页 stride/direct 的 T1、T2 在 v4_sources 均为 100%，在 v5_sources 和 v5_full 均为 0%。阈值同为 162.5，延迟中位数的中位数从 50 变为 275 ticks。直接路径的指令及目标计算没有发现能解释差异的源码修改。更正 V5 记录中对 direct 和 none 的误读。新增 compare_direct.py 在同机交替重建复测，未修改 C 测量路径。
 
 review.py 交叉核对逐偏移和汇总，新增统一 Load 触发下的空训练校正。v5_full 跨页 Load 净差 +7.11 pp（2/3 轮为正），W +1.48 pp（1/3 轮为正）。仅作描述。Windows 上 python test.py --analysis-only、python test_review.py、python review.py 和 py_compile 通过。三份历史归档共 216 组、1296 行偏移数据，版本交替流程用模拟输入验证。未运行 Linux 原生对照，未确认差异根因或硬件模块。
+
+## v6 实测归档
+
+问题：V5 记录把 T1/T2 的 direct 为 0% 当作源或版本差异，且同页臂缺少与 direct 控制的对齐。本次先查 direct 能否重复，再用同一套复核脚本复测八源 Region。
+
+实测：make check 通过，python3 test_review.py 报 archive and simulated A/B tests passed。review.py 复算 v5_check、v5_sources、v5_full，216 组效应的 pattern_pp、over_anchor、over_silent 与归档一致，行数校验通过。compare_direct.py 从提交重建 V4、V5 并交替跑 12 个标定块和五源 direct 样本。v6_sources 为八源诊断，3384 进程，标定 hot P95 75、cold P05 225，阈值 150.0。
+
+证据一，direct 不可重复。重建后的 V4 与 V5 对 T1、T2 都给出 1.000（中位 50 ticks），V5 归档的 0.000 未复现。同一二进制、同一参数复跑：首次 0.000（中位 275），第二次 0.664 与 0.667（中位 50），手工重复三次均 1.000；load、store、t0、nta、w 每次都是 0.999–1.000，none 恒为 0.000。即 T1/T2 的 direct 在 L1 命中与未命中之间整轮翻转，V4/V5 的分离来自探针抖动，不能归因于版本或指令布局。
+
+证据二，Region 的跨页正差方向可重复、幅度随阈值收缩。阈值 150 下 transfer 标准臂 Load +3.59、W +5.80、Store +3.69、NTA +4.37、T0 +1.94，同页标准臂全部落在 ±0.7 pp 内。扣掉统一 Load 触发的空训练后，净差多为 ±3 pp：Load +6.78（2/3 轮正）、T0 +2.54（3/3）、T2 +1.87（3/3）、W −0.07、NTA −3.72。同页 Load 触发下 T1 出现 +8.37（3/3），而 V5 full 同格为 −1.24，属未复现的单次结果。
+
+限制：T1/T2 标准臂的 0 响应由 direct 探针本身不稳造成，恢复前不能判断这两条指令；transfer 差异仍只用两套固定访问顺序，邻线、地址与历史顺序未排除；v6 阈值 150 与 V5 的 162.5 不同，跨版本数值需同阈值重跑后再比；未测 SMT 负载与跨进程复用。归档 v6_direct/direct.csv 与 v6_sources 的 training_review、pattern_effects、summary，原始样本留本地。
