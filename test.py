@@ -30,6 +30,23 @@ with tempfile.TemporaryDirectory() as temp:
     try: analyze(d)
     except ValueError as e: assert 'incomplete matrix' in str(e)
     else: raise AssertionError('missing data accepted')
+from spatial import SETS,report
+with tempfile.TemporaryDirectory() as td:
+    data={}
+    for src in ('load','none'):
+        for q in [4,*SETS[0],*SETS[1]]:
+            for v in (0,1):
+                for arm in ('standard','load_trigger','anchor','no_trigger'):
+                    # All arms have a location bias. Only load training adds a pattern effect.
+                    value=0.1 if q==1 else 0.
+                    if src=='load' and q in SETS[v] and arm!='anchor':
+                        value+=0.2 if arm=='no_trigger' else 0.7
+                    data['same',1,0,q,v,src,'fixed',arm]={0:('candidate',value)}
+    report(Path(td),data)
+    effects=read(Path(td)/'pattern_effects.csv')
+    assert len(effects)==4
+    for row in effects:
+        assert abs(float(row['adjusted_pattern_pp'])-(50 if row['source']=='load' else 0))<1e-8
 print('analysis tests passed')
 if '--analysis-only' in sys.argv: sys.exit(0)
 def check(*args,fail=False):
@@ -74,4 +91,12 @@ assert [r['base_page'] for r in sequence('rotate')]==[r['base_page'] for r in se
 for policy in ['fixed','blocked','run1','run5','run15','rotate','shuffled']:
     rows=sequence(policy,'--train-step','12','--stride-pages','3','--probe','15')
     assert all(int(r['base_page'])+int(r['probe_addr'])<512 for r in rows)
+for mode in ('same','transfer'):
+    opts=['--mode',mode,'--train-step','1','--probe','6']
+    assert check(*opts)['role']=='footprint'
+    assert check(*opts,'--variant','1')['role']=='candidate'
+    assert check(*opts,'--arm','anchor')['role']=='candidate'
+    assert check(*opts,'--probe','4','--arm','no_trigger')['role']=='untriggered'
+    assert check(*opts,'--probe','4','--source','none','--arm','load_trigger')['role']=='direct'
+    check(*opts,'--arm','broken',fail=True)
 print('native tests passed')

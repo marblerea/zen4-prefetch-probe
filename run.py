@@ -10,11 +10,14 @@ p.add_argument('--trials',type=int,default=300)
 p.add_argument('--reps',type=int,default=3)
 p.add_argument('--sources',nargs='+',default=['load','none'])
 p.add_argument('--bios',default='unknown')
-p.add_argument('--bases',nargs='+',default=['fixed','rotate','blocked','shuffled','run1','run5','run15'],choices=['fixed','rotate','blocked','shuffled','run1','run5','run15'])
+p.add_argument('--bases',nargs='+',default=['fixed'],choices=['fixed','rotate','blocked','shuffled','run1','run5','run15'])
 p.add_argument('--diagnostic',action='store_true')
 p.add_argument('--full',action='store_true')
 p.add_argument('--resume',action='store_true')
+p.add_argument('--profile',choices=['spatial','stride','legacy'],default='spatial')
 a=p.parse_args()
+if a.profile=='spatial' and (a.bases!=['fixed'] or a.full):
+    p.error('spatial uses fixed only; omit --full for the 64-line scan')
 if a.full and a.diagnostic: p.error('choose one profile')
 for k in (1,5,15):
     if f'run{k}' in a.bases and a.trials%(4*k): p.error(f'run{k} requires trials divisible by {4*k}')
@@ -39,11 +42,20 @@ jobs=[]
 for rep in range(a.reps):
     for src in a.sources:
         jobs.append((src,'stride',1,1,0,0,rep,'direct'))
+        if a.profile=='spatial':
+            for mode in ('same','transfer'):
+                for q in ([0,1,2,4,5,6,7,9,10,15] if a.diagnostic else range(64)):
+                    jobs.append((src,mode,1,1,q,0,rep,'anchor'))
+                    for v in (0,1):
+                        for arm in ('standard','load_trigger','no_trigger'):
+                            jobs.append((src,mode,1,1,q,v,rep,arm))
+            continue
         for t in (range(1,14) if a.full else [3,4,8,12]):
             for s in (range(1,9) if a.full else [1,3]):
                 for q in range(1 if a.diagnostic else 16):
                     for arm in (['standard','off','broken'] if t>=3 else ['standard','off']):
                         jobs.append((src,'stride',t,s,q,0,rep,arm))
+        if a.profile=='stride': continue
         for m in ['region','replay']:
             for t in ([1,2,3,4,6,8,12] if a.full else [4]):
                 for q in ([0,1,3,11,26,35,39,41,47,53,59,61] if a.diagnostic else range(64)):
@@ -55,8 +67,8 @@ matrix=[]
 for *job,arm in jobs:
     for policy in rng.sample(a.bases,len(a.bases)):
         matrix.append([*job,policy,arm])
-files=['zen4_prefetch_probe.c','Makefile','run.py','analyze.py','test.py']
-meta=dict(version=4,cpu=a.cpu,trials=a.trials,jobs=matrix,bios=a.bios,
+files=['spatial.py','zen4_prefetch_probe.c','Makefile','run.py','analyze.py','test.py']
+meta=dict(version=5,cpu=a.cpu,trials=a.trials,jobs=matrix,bios=a.bios,
           hashes={f:digest(root/f) for f in files},host=platform.node())
 exe=d/'zen4_prefetch_probe'
 if not a.resume:

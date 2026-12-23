@@ -70,7 +70,10 @@ int main(int argc,char **argv){
     }
     int stride=!strcmp(mode,"stride"), replay=!strcmp(mode,"replay");
     int cal=!strcmp(mode,"calibrate");
-    if(!stride && !replay && !cal && strcmp(mode,"region")) FAIL("invalid mode");
+    int same=!strcmp(mode,"same"), spatial=same||!strcmp(mode,"transfer");
+    if(spatial && (l!=1 || R!=64 || s!=1 || T!=1 || strcmp(policy,"fixed")))
+        FAIL("same/transfer use one pattern and a fixed 64-line page");
+    if(!spatial && !stride && !replay && !cal && strcmp(mode,"region")) FAIL("invalid mode");
     if(q<0) q=stride||cal?0:1;
     if((stride && (T+q)*s>=N)||(!stride && q>=R)) FAIL("probe outside mapping");
     if((stride||cal) && (l!=1||R!=64)) FAIL("region options require region or replay");
@@ -83,11 +86,17 @@ int main(int argc,char **argv){
     int pattern[]={0,3,7,8,12,15,19,20,27,31,36,40,45,51,57,63};
     if(variant && (stride||cal||R!=64||l!=1)) FAIL("variant requires default page layout");
     if(variant) for(int j=1;j<16;j++) pattern[j]=64-pattern[j];
+    // Two disjoint sets of offsets, same anchor and equal access counts.
+    const int tile[2][4]={{4,1,6,7},{4,10,2,9}};
+    if(spatial) memcpy(pattern,tile[variant],sizeof tile[0]);
     int blocked=!strcmp(policy,"blocked"), shuffled=!strcmp(policy,"shuffled");
     int burst=!strcmp(policy,"run1")?1:!strcmp(policy,"run5")?5:!strcmp(policy,"run15")?15:0;
     int broken=!strcmp(arm,"broken"), off=!strcmp(arm,"off"), anchor=!strcmp(arm,"anchor");
     int direct=!strcmp(arm,"direct");
-    if(strcmp(arm,"standard") && !(stride && (broken||off||direct)) && !(replay && anchor))
+    int common=!strcmp(arm,"load_trigger"), silent=!strcmp(arm,"no_trigger");
+    if(spatial && !(!strcmp(arm,"standard") || common || silent || anchor))
+        FAIL("bad spatial arm");
+    if(!spatial && strcmp(arm,"standard") && !(stride && (broken||off||direct)) && !(replay && anchor))
         FAIL("invalid arm");
     if(broken && T<3) FAIL("broken requires T>=3");
     if(direct && (q||T!=1)) FAIL("direct requires T1 q0");
@@ -98,7 +107,7 @@ int main(int argc,char **argv){
     if(rotate && span>96) FAIL("base range exceeded");
     if((blocked||shuffled) && n%4) FAIL("matched pools require span<=96 and trials divisible by 4");
     int used[64]={0};
-    if(!stride && !cal) for(int j=0;j<16;j++){
+    if(!stride && !cal) for(int j=0;j<(spatial?4:16);j++){
         pattern[j]=pattern[j]*l%R;
         if(used[pattern[j]]++) FAIL("duplicate region offsets");
     }
@@ -154,6 +163,19 @@ int main(int argc,char **argv){
             _mm_clflush(target);
             _mm_mfence();
             if(i%2){load(target);role="hot";}else role="cold";
+        }else if(spatial){
+            unsigned char *train=same ? b : b+PAGE;
+            for(int k=0;k<PAGE;k+=LINE) _mm_clflush(train+k);
+            _mm_mfence();
+            if(!anchor) for(int j=0;j<4;j++) op(train+pattern[j]*LINE);
+            _mm_mfence();
+            // Remove direct fills before the trigger in BOTH layouts.
+            for(int k=0;k<PAGE;k+=LINE) _mm_clflush(b+k);
+            _mm_mfence();
+            operation trigger=silent ? none : (common ? load : op);
+            trigger(b+4*LINE);
+            if(q==4) role=trigger==none ? "untriggered" : "direct";
+            else if(!anchor && used[q]) role="footprint";
         }else if(stride){
             for(int k=0;k<T;k++) _mm_clflush(b+k*s*PAGE);
             _mm_clflush(target);
@@ -163,7 +185,7 @@ int main(int argc,char **argv){
                 int index=(broken && k<2)?1-k:k;
                 op(b+index*s*PAGE);
             }
-            if(direct) role="direct";
+            if(direct && op!=none) role="direct";
         }else{
             for(int k=0;k<span*PAGE;k+=LINE) _mm_clflush(b+k);
             _mm_mfence();

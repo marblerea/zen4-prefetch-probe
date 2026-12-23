@@ -39,7 +39,7 @@ def analyze(folder):
     jobs=meta['jobs']
     if len(set(map(tuple,jobs)))!=len(jobs): raise ValueError('duplicate job')
     if len(list(folder.glob('sample_*.csv.gz')))!=len(jobs): raise ValueError('incomplete matrix')
-    v4=meta.get('version')==4
+    v4=meta.get('version') in (4,5)
     import hashlib
     checks={}
     if v4:
@@ -96,6 +96,10 @@ def analyze(folder):
             raise ValueError('unmatched bases')
         if policy=='fixed' and set(bases)!={0}: raise ValueError('wrong fixed base')
         role=rows[0]['role']
+        if any(row['role']!=role for row in rows): raise ValueError(f'mixed roles {path}')
+        if m in ('same','transfer'):
+            from spatial import validate
+            validate(rows,src,q,v,arm)
         key=(m,t,s if m=='stride' else 0,q,v,src,policy,arm)
         vals=[int(r['latency_cycles']) for r in rows]
         data[key][rep]=(role,sum(x<cut for x in vals)/n,sum(x<200 for x in vals)/n,st.median(vals),sum(x<drift[-1][3] for x in vals)/n)
@@ -170,5 +174,8 @@ def analyze(folder):
                 size,far=window(points)
                 out.writerow([t,s,src,pol,size,far])
                 if t==4 and s==1 and src=='load': print('T4 s1 load',pol,size,points.get(0))
+    if any(key[0] in ('same','transfer') for key in data):
+        from spatial import report
+        report(folder,data)
     print(folder/'summary.csv')
 if __name__=='__main__': analyze(sys.argv[1])

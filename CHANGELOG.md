@@ -31,3 +31,9 @@ Zen4 原生完成 check（3570 进程）、main（29610 进程：load/none、T3/
 证据：T4 s1 load 按切换位置分解后，换页后首次访问全快（rotate/run1 299/299，shuffled 219/219，run5 59/59，blocked 3/3），同页连续仅 1.7–5.0%，fast_rate 与切换占比吻合（shuffled 75.4% 对 219/299 + 5.0%×80）。fixed 2.7%、blocked 10.8%、run15 9.0%，同页连续 2.3–2.5%。T3 全 0%；T8 同页连续升至 58–93%；T12 为 97–100%。contrasts 的 switch_minus_repeat 在 T4 均值 +91.3pp（最高 +100），T3/8/12 仅 0.3/3.5/0.9pp。t1/t2 全 0%，与 none 一致；store 各轮极差大，未定。replay 的 trained_minus_untrained 均值 +0.07pp、trained_minus_anchor −0.89pp，无图案选择性。删两样本后 --resume 只重跑缺失项并重新分析，配置或二进制不符则拒绝。
 
 剩余限制：V3 的 rotate/run1 高值实为换页首次访问的采样偏差，T4 的 stride 相关只能由 T8 起的同页连续数据支持；切换效应本身无法区分 TLB、页迁移与预取未完成，三臂的 broken/off 也受切换位置影响，不能作为独立阴性对照；单进程 300 次仍复用同一 stride；sources 与 main 的 fixed T4 同页连续率分别 66.2% 与 2.3%，跨运行不稳，需重复；未测 SMT 负载。归档含 summary、windows、contrasts、transitions、drift、calibration，原始样本留本地。
+
+## v5
+
+V4 同页直接训练行与缓存驻留混杂，跨页缺少不触发对照，且训练与触发同源。V5 默认固定基址，增加原页清理后重测、跨页迁移、A/B 同位置配对、只训练、只触发及统一 Load 触发。修正 direct 空操作标注，增加角色与目标一致性检查。V4 中“从未驱逐”未被证实，66.2% 属于 sources 的 s=3 单轮，不能与 s=1 跨轮比较。
+
+Linux x86-64 严格交叉编译通过。合成统计、Windows 临时适配层 423 个采样任务及续跑一致性通过。未在 Linux Zen4 实测，无法据此断言训练源或硬件实现。

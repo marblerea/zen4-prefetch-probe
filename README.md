@@ -1,3 +1,35 @@
+# Zen4 预取实验 V5
+
+本轮只问两件事。触发后，哪一组偏移变快，是否由之前的图案决定？改变训练源后，这个差异是否仍在？固定相对基址，不扫基址策略。需要 Linux x86-64、4 KiB 系统页、GCC、make、lscpu 和 Python 3.8+。使用允许执行程序的本地磁盘。
+
+## 先运行 Load 和空操作
+
+~~~bash
+make check
+python3 run.py v5_check --diagnostic --cpu 2
+~~~
+
+默认三轮，每轮每点300次，含直接目标检查，共846个采样进程。CPU 2 不可用时去掉 --cpu。先看 pattern_effects.csv 和 pattern_lines.csv。诊断覆盖全部6个关键偏移、起点及部分背景。完整扫描仅增加背景行。保持其他设置不变再运行八源诊断，合计3384个进程。
+
+~~~bash
+python3 run.py v5_sources --diagnostic --cpu 2 --sources load store t0 t1 t2 nta w none
+python3 analyze.py v5_sources
+~~~
+
+去掉 --diagnostic 扫64行并换一个输出目录。中断后原命令加 --resume。不要覆盖历史数据。可选 python3 run.py stride_check --profile stride --diagnostic 单独复测 V4 步长对照。--profile legacy 保留旧矩阵，默认仅 fixed。--full 只适用于 stride 和 legacy。V5 默认不再跑旧矩阵。
+
+## 对照怎么读
+
+参考 FetchBench 本地源码 testcase_sms.hh 的 test_trigger_same_pc_same_memory 和 testcase_sms_smsexperiment.hh 的同页工作负载。采用其四行样例 A，另设 B，未复刻整套方法或其额外区域访问条件。64 B 一行，页是实验单位，不预设硬件区域大小。T=1 代表完整访问一遍图案。
+
+- A（variant 0）依次操作 4、1、6、7。B（variant 1）依次操作 4、10、2、9。两者共享起点4。same 在原页测试，transfer 在另一页测试。训练后清理测试页，触发时只操作第4行，最后一次只计时一个位置。第4行只做直接响应检查。
+- standard 训练与触发同源。load_trigger 始终由普通 Load 触发。anchor 省去训练，no_trigger 省去触发。none 是空操作，load_trigger 下仍会执行 Load。对不同源使用不同指令位置，换用普通 Load 也可能改变 PC。Load 的两臂可检查独立复测一致性。
+- pattern_lines.csv 每行比较同一个偏移在两个图案中的低延迟率。例如第6行比较 A 减 B，第9行比较 B 减 A。pattern_effects.csv 对6个偏移等权平均，每轮独立列出。pattern_pp 是上述差，over_anchor_pp 和 over_silent_pp 分别扣除只触发和只训练时的响应。adjusted_pattern_pp 是 pattern_pp 再减去不触发条件下的图案差。单位为百分点。比例列为0到1。
+- 验收先看 drift.csv 和 summary.csv 的 direct、none，再看各轮是否同向、多个偏移是否共同贡献、对照差是否仍在。若训练后不触发也出现同等差异，不支持触发相关学习。两种图案只有两套固定访问顺序，结果可能受先后顺序、邻线、地址或历史影响。same 有差异但 transfer 无差异时，只能说没观察到跨页迁移。两者均无明显差异时，不据此将某指令判为不能训练。单凭延迟不能确认 L1 Region 模块或与 SMS 设计相同。
+- 分享结果优先保留 pattern_effects.csv、pattern_lines.csv、summary.csv、calibration.csv 和 drift.csv。原始样本及日志本地保留。transitions、windows、contrasts 文件在空间模式下只有表头，属预期。
+
+## 历史 V4 说明（仅供查阅，请在 v4 标签下使用以下命令）
+
 # Zen4 数据预取实验 V4
 
 Linux x86-64 原生环境，4 KiB 页，GCC、make、Python 3.8+、lscpu、binutils。使用允许执行程序的本地磁盘，普通用户即可。V3 历史代码见 v3 标签，sources01 是 V3 汇总，legacy 为早期脚本。
