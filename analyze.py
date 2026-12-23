@@ -39,7 +39,7 @@ def analyze(folder):
     jobs=meta['jobs']
     if len(set(map(tuple,jobs)))!=len(jobs): raise ValueError('duplicate job')
     if len(list(folder.glob('sample_*.csv.gz')))!=len(jobs): raise ValueError('incomplete matrix')
-    v4=meta.get('version') in (4,5)
+    v4=meta.get('version') in (4,5,6)
     import hashlib
     checks={}
     if v4:
@@ -177,5 +177,8 @@ def analyze(folder):
     if any(key[0] in ('same','transfer') for key in data):
         from spatial import report
         report(folder,data)
+        if meta.get('version')==6:
+            from review import write_review
+            write_review(folder)
     print(folder/'summary.csv')
 if __name__=='__main__': analyze(sys.argv[1])

@@ -67,8 +67,8 @@ matrix=[]
 for *job,arm in jobs:
     for policy in rng.sample(a.bases,len(a.bases)):
         matrix.append([*job,policy,arm])
-files=['spatial.py','zen4_prefetch_probe.c','Makefile','run.py','analyze.py','test.py']
-meta=dict(version=5,cpu=a.cpu,trials=a.trials,jobs=matrix,bios=a.bios,
+files=['review.py','spatial.py','zen4_prefetch_probe.c','Makefile','run.py','analyze.py','test.py']
+meta=dict(version=6,cpu=a.cpu,trials=a.trials,jobs=matrix,bios=a.bios,
           hashes={f:digest(root/f) for f in files},host=platform.node())
 exe=d/'zen4_prefetch_probe'
 if not a.resume:

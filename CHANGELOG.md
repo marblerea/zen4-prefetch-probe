@@ -40,8 +40,14 @@ Linux x86-64 严格交叉编译通过。合成统计、Windows 临时适配层 4
 
 ## v5 实测归档
 
-Zen4 原生完成 check（846 进程）、sources（3384：八源诊断，10 个偏移）、full（21528：八源、same/transfer、64 行、standard/load_trigger/no_trigger、A/B 两图案、3 轮 300 次）。标定 hot P95 75、cold P05 250，阈值 162.5 TSC ticks，44 个块中 1 块冷端 225（阈值 150）。三组耗时 3.0、11.0、68.2 秒。两套图案的 direct 行均为 100%，none 各列全 0，check 与 full 的 load 结果同向。
+Zen4 原生完成 check（846 进程）、sources（3384：八源诊断，10 个偏移）、full（21528：八源、same/transfer、64 行、standard/load_trigger/no_trigger、A/B 两图案、3 轮 300 次）。标定 hot P95 75、cold P05 250，阈值 162.5 TSC ticks，44 个块中 1 块冷端 225（阈值 150）。三组耗时 3.0、11.0、68.2 秒。更正后，direct 仅指直接目标，T1/T2 的固定页单次直接对照均为 0%，none 在 load_trigger 条件下仍由 Load 触发，check 与 full 的 load 结果同向。
 
 证据：同页（same）无图案选择性。pattern_pp 均值 load +0.5、w −0.1、store +0.3、nta −0.5、t0 +0.1、t1 与 t2 的 standard 臂全 0（t2 仅 load_trigger 为 +1.4），三轮不同向；同页训练后低延迟率 0.0–0.9%，低于只触发时的 1.8–7.9%，即训练反而压低响应。跨页（transfer）出现正差且三轮同向：load +8.3（4.3–11.5）、w +13.8（11.1–18.4）、store +5.5（0.1–9.2）、nta +4.6（3.1–6.3），t1/t2 的 standard 仍全 0。把触发换成普通 Load 后多数差异消失或抖动：load_trigger 均值 load +7.0、w +1.4、store +1.6、nta +0.4。逐偏移看，正差集中在 q1、q6、q7、q2，但高值随轮次在这些偏移间跳动，同一偏移三轮极差达 30–50pp（如 load q1 为 2.0、36.7、48.3）。
 
-剩余限制：跨页差异来自同一页上两套固定访问顺序，未排除邻线、地址与历史顺序；same 无差异而 transfer 有差异，只能说明未观察到同页图案学习，不能据此断言存在跨页迁移的学习，也不能把某指令判为不能训练；t1/t2 无响应与 V4 一致，但缺短距阳性对照；单进程 300 次复用同一图案，未测 SMT 负载。归档含 pattern_effects、pattern_lines、summary、calibration、drift，原始样本 112 MB 留本地。
+剩余限制：跨页差异来自同一页上两套固定访问顺序，未排除邻线、地址与历史顺序；same 无差异而 transfer 有差异，只能说明未观察到同页图案学习，不能据此断言存在跨页迁移的学习，也不能把某指令判为不能训练；t1/t2 的单次直接对照与 V4 冲突，原因未明；单进程 300 次复用同一图案，未测 SMT 负载。归档含 pattern_effects、pattern_lines、summary、calibration、drift，原始样本 112 MB 留本地。
+
+## V6 复核
+
+固定页 stride/direct 的 T1、T2 在 v4_sources 均为 100%，在 v5_sources 和 v5_full 均为 0%。阈值同为 162.5，延迟中位数的中位数从 50 变为 275 ticks。直接路径的指令及目标计算没有发现能解释差异的源码修改。更正 V5 记录中对 direct 和 none 的误读。新增 compare_direct.py 在同机交替重建复测，未修改 C 测量路径。
+
+review.py 交叉核对逐偏移和汇总，新增统一 Load 触发下的空训练校正。v5_full 跨页 Load 净差 +7.11 pp（2/3 轮为正），W +1.48 pp（1/3 轮为正）。仅作描述。Windows 上 python test.py --analysis-only、python test_review.py、python review.py 和 py_compile 通过。三份历史归档共 216 组、1296 行偏移数据，版本交替流程用模拟输入验证。未运行 Linux 原生对照，未确认差异根因或硬件模块。

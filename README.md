@@ -1,3 +1,28 @@
+# Zen4 预取实验 V6
+
+V6 保留 V5 的 C 程序、固定基址与两套图案。请从含完整 Git 历史的本仓库根目录运行。复核历史结果只需 Python 3.8+。历史版本复测还需 Linux x86-64、4 KiB 页、Git、cc、lscpu、objdump。
+
+~~~bash
+python3 test.py --analysis-only
+python3 test_review.py
+python3 review.py > v6_review.csv
+python3 compare_direct.py ../v6_direct
+~~~
+
+最后一条重新构建 V4 和 V5，默认选允许的第一个 CPU，可加 --cpu 2 和 --bios 版本号。请关闭其他高负载程序，保持频率策略不变，记录 SMT 兄弟核负载。六轮交替先后次序，共 60 组直接对照，另有 12 次标定。输出目录必须不存在。保留环境、汇编及逐次数据在本地，分享 direct.csv 即可。先检查 Load、T0、none 和冷热标定，再比较 T1/T2 每轮的 median、fast_rate 和统一 200 ticks 的 rate200。若两版本持续分离，可优先查构建及指令布局，若两者一致则历史差异未复现。汇编检查只确认指令存在。新编译的二进制可能和历史构建不同。
+
+## 如何读训练源
+
+review.py 只读三个 V5 归档，核对两套图案的 6 个偏移、起点及对照。source_direct_rate 是单独对训练指令做直接测试的低延迟率。trigger_min 和 trigger_max 是两图案起点跨轮的触发低延迟率。role=direct 仅表示操作指向此行。直接对照低时不能由零差值推断不能训练。
+
+先看 load_trigger。net_pp 从该源的 adjusted_pattern_pp 减去同模式、同轮、同样用 Load 触发的空训练 adjusted_pattern_pp，再取均值。standard 的触发指令会随源改变，因此留空。net_min_pp、net_max_pp 和 positive_reps 展示波动。各点是分开运行的进程，rep 只作分组，范围不能解释成置信区间。none 自减为零。V5 没有归档每轮的反图案无触发值，只能用 summary 对无触发校正做跨轮复算。
+
+需要重采 Region 时运行下面一条，结果自动增加 training_review.csv。Stride 单独复测沿用下方 --profile stride 命令。V5 未完成的目录请沿用原版本续跑。
+
+~~~bash
+python3 run.py ../v6_sources --diagnostic --sources load store t0 t1 t2 nta w none
+~~~
+
 # Zen4 预取实验 V5
 
 本轮只问两件事。触发后，哪一组偏移变快，是否由之前的图案决定？改变训练源后，这个差异是否仍在？固定相对基址，不扫基址策略。需要 Linux x86-64、4 KiB 系统页、GCC、make、lscpu 和 Python 3.8+。使用允许执行程序的本地磁盘。
