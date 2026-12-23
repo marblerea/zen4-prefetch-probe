@@ -1,3 +1,22 @@
+# V7 只复测 T1/T2 直接目标
+
+Linux x86-64、4 KiB 页、Python 3.8+、cc、objdump、lscpu。在仓库根目录执行，保持频率策略不变并让 SMT 兄弟核尽量空闲。默认用允许的第一个 CPU，可加 --cpu 指定同一个逻辑核。
+
+~~~bash
+python3 test_direct7.py
+python3 direct7.py ../v7_t12
+~~~
+
+输出目录需为新目录。只需分享 direct7.csv，保留原始数据、jobs.csv、汇编和环境记录在本机。12 轮共 660 行数据，不含表头。每轮三个条件分别标定。original 保留原 C 程序的独立进程直接对照。blocked 和 mixed 使用同一个新程序，在进程内分块或随机交替。每组 300 次，每次清理同一行，执行一次指令，执行 MFENCE，额外等待后读同一行。gap 是额外等待的 TSC ticks 下限，0 表示不额外等待。实际间隔含指令开销。
+
+先看 controls_ok，Load 低延迟率至少 95% 且 none 至多 5% 时为 1。对照失败的组单独排查，同时看 T0。比较 median、p10、p90、固定阈值 rate200 和本轮阈值 fast_rate。first50、last50 是同一条件的前后 50 次低延迟率。
+
+- 若两种顺序下 T1/T2 都随等待稳定变快，支持测量时机影响结果。
+- 若相同等待下只有分块出现整组翻转，优先排查连续重复和历史状态。
+- 原程序与新程序同时改变了布局、输出和进程组织，单凭两者差异无法定位原因。每轮独立进程的 original 对照也无法保证相同运行状态。
+
+AMD 的 [Zen 4 优化资料第 22 页](https://gpuopen.com/gdc-presentations/2023/GDC-2023-AMD-Ryzen-Processor-Software-Optimization.pdf#page=22) 将 T1/T2 标为填入 L2。低延迟读无法判定具体缓存层级。这个测试不判断 Stride 或 Region 的训练能力。
+
 # Zen4 预取实验 V6
 
 V6 保留 V5 的 C 程序、固定基址与两套图案。请从含完整 Git 历史的本仓库根目录运行。复核历史结果只需 Python 3.8+。历史版本复测还需 Linux x86-64、4 KiB 页、Git、cc、lscpu、objdump。

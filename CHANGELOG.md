@@ -56,10 +56,14 @@ review.py 交叉核对逐偏移和汇总，新增统一 Load 触发下的空训�
 
 问题：V5 记录把 T1/T2 的 direct 为 0% 当作源或版本差异，且同页臂缺少与 direct 控制的对齐。本次先查 direct 能否重复，再用同一套复核脚本复测八源 Region。
 
-实测：make check 通过，python3 test_review.py 报 archive and simulated A/B tests passed。review.py 复算 v5_check、v5_sources、v5_full，216 组效应的 pattern_pp、over_anchor、over_silent 与归档一致，行数校验通过。compare_direct.py 从提交重建 V4、V5 并交替跑 12 个标定块和五源 direct 样本。v6_sources 为八源诊断，3384 进程，标定 hot P95 75、cold P05 225，阈值 150.0。
+实测：make check 通过，python3 test_review.py 报 archive and simulated A/B tests passed。review.py 复算 v5_check、v5_sources、v5_full，216 组效应的 pattern_pp、over_anchor、over_silent 与归档一致，行数校验通过。compare_direct.py 从提交重建 V4、V5 并交替跑 12 个标定块和五源 direct 样本。v6_sources 为八源诊断，3384 进程，归档 summary.csv 中阈值为 125，未附对应标定文件。
 
-证据一，direct 不可重复。重建后的 V4 与 V5 对 T1、T2 都给出 1.000（中位 50 ticks），V5 归档的 0.000 未复现。同一二进制、同一参数复跑：首次 0.000（中位 275），第二次 0.664 与 0.667（中位 50），手工重复三次均 1.000；load、store、t0、nta、w 每次都是 0.999–1.000，none 恒为 0.000。即 T1/T2 的 direct 在 L1 命中与未命中之间整轮翻转，V4/V5 的分离来自探针抖动，不能归因于版本或指令布局。
+证据一，direct 不可重复。重建后的 V4 与 V5 对 T1、T2 都给出 1.000（中位 50 ticks），V5 归档的 0.000 未复现。同一二进制、同一参数复跑：首次 0.000（中位 275），第二次 0.664 与 0.667（中位 50），手工重复三次均 1.000；load、store、t0、nta、w 每次都是 0.999–1.000，none 恒为 0.000。观察到低延迟率整轮翻转，缓存层级和根因未确认。
 
-证据二，Region 的跨页正差方向可重复、幅度随阈值收缩。阈值 150 下 transfer 标准臂 Load +3.59、W +5.80、Store +3.69、NTA +4.37、T0 +1.94，同页标准臂全部落在 ±0.7 pp 内。扣掉统一 Load 触发的空训练后，净差多为 ±3 pp：Load +6.78（2/3 轮正）、T0 +2.54（3/3）、T2 +1.87（3/3）、W −0.07、NTA −3.72。同页 Load 触发下 T1 出现 +8.37（3/3），而 V5 full 同格为 −1.24，属未复现的单次结果。
+证据二，Region 的跨页正差方向可重复、幅度跨实验变化。归档阈值 125 下 transfer 标准臂 Load +3.59、W +5.80、Store +3.69、NTA +4.37、T0 +1.94，同页标准臂全部落在 ±0.7 pp 内。扣掉统一 Load 触发的空训练后，净差多为 ±3 pp：Load +6.78（2/3 轮正）、T0 +2.54（3/3）、T2 +1.87（3/3）、W −0.07、NTA −3.72。同页 Load 触发下 T1 出现 +8.37（3/3），而 V5 full 同格为 −1.24，属未复现的单次结果。
 
-限制：T1/T2 标准臂的 0 响应由 direct 探针本身不稳造成，恢复前不能判断这两条指令；transfer 差异仍只用两套固定访问顺序，邻线、地址与历史顺序未排除；v6 阈值 150 与 V5 的 162.5 不同，跨版本数值需同阈值重跑后再比；未测 SMT 负载与跨进程复用。归档 v6_direct/direct.csv 与 v6_sources 的 training_review、pattern_effects、summary，原始样本留本地。
+限制：T1/T2 的直接对照不稳定，标准臂零响应的原因未明，恢复前不能判断这两条指令；transfer 差异仍只用两套固定访问顺序，邻线、地址与历史顺序未排除；v6 阈值 125 与 V5 的 162.5 不同，跨版本数值需同阈值重跑后再比；未测 SMT 负载与跨进程复用。归档 v6_direct/direct.csv 与 v6_sources 的 training_review、pattern_effects、summary，原始样本留本地。
+
+## V7 T1/T2 直接对照
+
+V6 独立复测的 T1/T2 在 24 组中均为 100%，八源实验的单次直接对照为 0%，统一用 200 ticks 也有差异。更正归档阈值和未经证实的归因。新增独立诊断脚本，保留原程序，比较分块、交替与等待时间。Windows 上通过 Python 合成测试及旧版分析回归，Zig 交叉编译到 Linux x86-64 汇编并确认两条指令。尚未进行 Zen 4 原生复测。
