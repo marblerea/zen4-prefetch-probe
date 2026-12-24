@@ -113,3 +113,12 @@ test_direct9.py 报 V9 parser test passed，每轮 4320 行（12 轮 × 3 previo
 由此 T1/T2 的慢状态不是预取停止：300 次里请求速率始终为每操作两次，没有随块号衰减；也不是本地 L2 供数，供数率与 none 无差别。previous=load 的残留只在前两个小块（t1 0.35、0.08，t2 0.30、0.06），第三块起归零，且这两块的 l2_request 反而偏低（1.3–1.4）。
 
 限制：小块内 25 次不足以分离"请求被丢弃"与"请求命中但数据未保留"；计数按小块统计，不能绑定地址；未复测 SMT 兄弟核、频率与 NUMA；l2_request 事件号未单独标定。归档 v9_t12、v9_t12_pmu、v9_t12_fix 的 direct9.csv，raw 与二进制留本地。
+
+## 已发现的问题清单
+
+1. direct9.c 的 start() 只 ENABLE 未 RESET，三列计数自进程启动单调累加，与 README 的"每小块独立记录"不符。已在 494e254 改为 RESET + ENABLE，累加版数据留在 v9_t12_pmu 作对照。
+2. v6_sources/summary.csv 的 1128 行阈值列记 125，与运行级打印的 150 不一致。已在 V7 提交中更正，并注明按统一 200 ticks 重算后 fast_rate 变化小于 1pp。
+3. v5 归档里 T1/T2 的 direct 为 0.000，同一二进制重跑得 0.664，再跑又叫 0.000，V6 起按"探针整轮翻转"处理，不再当作版本或指令布局的证据。
+4. V8 的 comparison.csv 在 gap=0、previous=load 时只有 7/12 轮通过控制，previous=t0 为 6/12，这些行的 delta 不足 12 对，已在小节内注明。
+5. 全部 CSV 由 csv.writer 写出，行尾为 CRLF，git 提交时会提示将规范为 LF，不影响数据读取。
+6. 仓库根目录的 check01/ 是早期一次 make check 的残留（96K，三件 CSV，未标版本），未纳入归档，避免与 v5_* 之后的命名混淆。
