@@ -101,3 +101,15 @@ Zen4 原生跑两轮，test_direct8.py 报 V8 synthetic tests passed。本机 pe
 ## V9 代码
 
 新增 direct9.c 和 direct9.py。每个测量块拆为12个25次小块，PMU按小块启停。增加 parser 测试，目标汇编确认 T1/T2。尚未进行 Zen4 原生测试。
+
+## v9 实测归档
+
+test_direct9.py 报 V9 parser test passed，每轮 4320 行（12 轮 × 3 previous × 5 源 × 2 gap × 12 小块）。首轮直接跑时 perf_event_paranoid 已回到 4，pmu_status 全为 EACCES，只有计时（v9_t12）：T1/T2 在 previous=none 的 12 个小块全部 0.00，是四轮里最彻底的慢状态。
+
+补一行 reset 后重跑（v9_t12_fix）。原实现 start() 只 ENABLE 未 RESET，perf 计数从进程启动起单调累加，三列与 README 所说"每小块独立记录"不符：v9_t12_pmu 里 dispatch 随块号呈 1.00、2.00 … 12.00，l2_request 呈 1.9、3.9 … 23.1。该轮保留归档以说明差异，不作结论。
+
+修正后（gap=0，previous=none）：T1/T2 在 12 个小块里 dispatch 稳定 1.00/op、l2_request 1.9–2.0/op、demand_l2 0.04–0.13，与 none 的 0.00、0.00、0.04–0.14 同量级；rate200 每块都是 0.00，中位约 250。T0 的 dispatch 1.00/op、l2_request 0.00、rate200 1.00。gap=3000 下 load 的 demand_l2 升到 0.21–0.30，说明该事件确实随"载入是否由 L2 供数"变化，可作为判据的阳性对照。
+
+由此 T1/T2 的慢状态不是预取停止：300 次里请求速率始终为每操作两次，没有随块号衰减；也不是本地 L2 供数，供数率与 none 无差别。previous=load 的残留只在前两个小块（t1 0.35、0.08，t2 0.30、0.06），第三块起归零，且这两块的 l2_request 反而偏低（1.3–1.4）。
+
+限制：小块内 25 次不足以分离"请求被丢弃"与"请求命中但数据未保留"；计数按小块统计，不能绑定地址；未复测 SMT 兄弟核、频率与 NUMA；l2_request 事件号未单独标定。归档 v9_t12、v9_t12_pmu、v9_t12_fix 的 direct9.csv，raw 与二进制留本地。

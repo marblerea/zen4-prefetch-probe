@@ -16,7 +16,7 @@ static void setup(int on){
  unsigned cfg[]={0x014b,0x0460,0x0143};
  for(int i=0;i<3;i++){struct perf_event_attr a={0};a.size=sizeof a;a.type=PERF_TYPE_RAW;a.config=cfg[i];a.disabled=i==0;a.exclude_kernel=1;a.exclude_hv=1;a.read_format=PERF_FORMAT_GROUP|PERF_FORMAT_TOTAL_TIME_ENABLED|PERF_FORMAT_TOTAL_TIME_RUNNING;int fd=syscall(SYS_perf_event_open,&a,0,-1,leader,0);if(fd<0){err=errno;return;}if(!i)leader=fd;}
 }
-static void start(void){if(!err&&ioctl(leader,PERF_EVENT_IOC_ENABLE,PERF_IOC_FLAG_GROUP)<0)err=errno;}
+static void start(void){if(!err&&(ioctl(leader,PERF_EVENT_IOC_RESET,PERF_IOC_FLAG_GROUP)<0||ioctl(leader,PERF_EVENT_IOC_ENABLE,PERF_IOC_FLAG_GROUP)<0))err=errno;}
 static void stop(void){if(err)return;if(ioctl(leader,PERF_EVENT_IOC_DISABLE,PERF_IOC_FLAG_GROUP)<0){err=errno;return;}ssize_t n=read(leader,ctr,sizeof ctr);if(n!=sizeof ctr||ctr[0]!=3||!ctr[1]||ctr[2]!=ctr[1])err=EAGAIN;}
 static void delay_ticks(int gap){if(gap){uint64_t s=stamp();while(stamp()-s<(unsigned)gap)_mm_pause();}}
 static void run_chunk(unsigned char *p,operation op,int gap){
