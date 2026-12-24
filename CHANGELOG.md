@@ -81,3 +81,15 @@ Zen4 原生完成。test_direct7.py 报 direct7 synthetic tests passed；direct7
 ## V8 T1/T2 诊断
 
 V7 分块 T1 前后 50 次平均低延迟率 7.73% 和 0.37%，none 为 6.63% 和 0.13%。V8 主动安排前一组操作，分别记录计时、预取派发、L2 请求与本地 L2 供数。Windows 使用 Zig 交叉编译 Linux x86-64 musl 通过，python test_direct8.py 覆盖模拟完整矩阵、拒绝权限、失效对照与缺样。test_direct7.py、test.py --analysis-only 和 test_review.py 通过。未验证真机 PMU 可用性和硬件结论。
+
+## v8 实测归档
+
+Zen4 原生跑两轮，test_direct8.py 报 V8 synthetic tests passed。本机 perf_event_paranoid=4，PMU 全部 EACCES，dispatch、l2_request、demand_l2 三列为空，comparison.csv 的 pmu_pairs 全为 0，因此本次只回答计时与历史效应，L2 供数解释无法检验。
+
+第一轮（v8_t12）：load 与 T0 在所有 previous、gap 下 rate200 均为 1.000（中位 50）；none 在 previous=none 时 0.000，previous=load 时 first50 0.278 衰减到 last50 0.008，previous=t0 时 0.330 到 0.000，说明前块状态只在块起始残留。T1/T2 在 previous=none 时 first50 与 last50 都是 0.250，previous=load 时 first50 0.532、last50 0.333，previous=t0 时 T2 为 0.540 到 0.333。按 controls_ok 过滤，gap=0 的 previous=load 组有效 8/12 轮，previous=t0 组 7/12。
+
+第二轮（v8_t12_b，同参数同核）：load 与 T0 仍为 1.000，none 与第一轮一致，但 T1/T2 在 previous=none 时 0.000，previous=load 时 last50 0.003，previous=t0 时 T2 last50 0.000。第一轮 25% 与 33% 的读数整轮消失。
+
+结论：T1/T2 的读数在整轮之间翻转（0.00 或 0.25–0.34），翻转范围覆盖 direct8.py 单次的 30 个进程，与 previous、gap 无关；两轮共同点是 T1/T2 从未接近 load、T0 的 1.00，且 previous=load 或 t0 带来的 first50 抬高（0.26–0.54）都在 50 至 300 次内衰减到 0 至 0.33。所以"前一组操作让 T1/T2 变快"只在块起始的几十次内成立，不能维持，也不能据此归因于 L2 供数。
+
+限制：PMU 无权限，请求与供数计数全空，无法判断缓存层级与是否派发；两轮冲突的来源未定位，未测频率、SMT 兄弟核与 NUMA；只测 cpu 2；事件号未在本机标定，未自动识别 CPU 型号。归档两轮的 direct8.csv 与 comparison.csv，raw、二进制与汇编留本地。
