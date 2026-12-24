@@ -97,3 +97,7 @@ Zen4 原生跑两轮，test_direct8.py 报 V8 synthetic tests passed。本机 pe
 补测：把 kernel.perf_event_paranoid 调到 1 后跑第三轮（v8_t12_pmu，pmu_status 全为 ok）。计时上 T1/T2 又回到 previous=none 时 0.000，previous=load 时 first50 0.235–0.387、last50 0.000–0.003，整轮翻转至此出现三次（0.250、0.000、0.000）。计数按本组操作数归一：T1/T2 的 dispatch 1.00、l2_request 1.99、demand_l2 0.02，none 为 0.00、0.00、0.01–0.04；T0 的 dispatch 1.00、l2_request 0.00、rate200 1.000；参考进程 demand_l2 1.00，事件在本机可用。comparison 的 pmu_pairs 在 gap=3000 的组均为 12，gap=0 的 previous=load 为 7、previous=t0 为 6（控制通过轮数不足），delta 为 dispatch +1.00、l2_request +1.98、demand_l2 +0.00 至 +0.02。
 
 按 README 判据（请求增加、本地供数增加、读取延迟下降三者同时成立才支持 L2 供数解释），T1/T2 只满足请求增加，本地供数与延迟都不支持。观测到的是预取被派发并向 L2 发请求，但随后同址载入没有变快，也没有出现由本地 L2 供数的需求填充。计数按整块统计，不能绑定地址，零供数也可能来自事件或平台限制，未单独标定 l2_request，结论限于本机 cpu 2。
+
+## V9 代码
+
+新增 direct9.c 和 direct9.py。每个测量块拆为12个25次小块，PMU按小块启停。增加 parser 测试，目标汇编确认 T1/T2。尚未进行 Zen4 原生测试。
