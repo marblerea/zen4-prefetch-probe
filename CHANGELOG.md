@@ -93,3 +93,7 @@ Zen4 原生跑两轮，test_direct8.py 报 V8 synthetic tests passed。本机 pe
 结论：T1/T2 的读数在整轮之间翻转（0.00 或 0.25–0.34），翻转范围覆盖 direct8.py 单次的 30 个进程，与 previous、gap 无关；两轮共同点是 T1/T2 从未接近 load、T0 的 1.00，且 previous=load 或 t0 带来的 first50 抬高（0.26–0.54）都在 50 至 300 次内衰减到 0 至 0.33。所以"前一组操作让 T1/T2 变快"只在块起始的几十次内成立，不能维持，也不能据此归因于 L2 供数。
 
 限制：PMU 无权限，请求与供数计数全空，无法判断缓存层级与是否派发；两轮冲突的来源未定位，未测频率、SMT 兄弟核与 NUMA；只测 cpu 2；事件号未在本机标定，未自动识别 CPU 型号。归档两轮的 direct8.csv 与 comparison.csv，raw、二进制与汇编留本地。
+
+补测：把 kernel.perf_event_paranoid 调到 1 后跑第三轮（v8_t12_pmu，pmu_status 全为 ok）。计时上 T1/T2 又回到 previous=none 时 0.000，previous=load 时 first50 0.235–0.387、last50 0.000–0.003，整轮翻转至此出现三次（0.250、0.000、0.000）。计数按本组操作数归一：T1/T2 的 dispatch 1.00、l2_request 1.99、demand_l2 0.02，none 为 0.00、0.00、0.01–0.04；T0 的 dispatch 1.00、l2_request 0.00、rate200 1.000；参考进程 demand_l2 1.00，事件在本机可用。comparison 的 pmu_pairs 在 gap=3000 的组均为 12，gap=0 的 previous=load 为 7、previous=t0 为 6（控制通过轮数不足），delta 为 dispatch +1.00、l2_request +1.98、demand_l2 +0.00 至 +0.02。
+
+按 README 判据（请求增加、本地供数增加、读取延迟下降三者同时成立才支持 L2 供数解释），T1/T2 只满足请求增加，本地供数与延迟都不支持。观测到的是预取被派发并向 L2 发请求，但随后同址载入没有变快，也没有出现由本地 L2 供数的需求填充。计数按整块统计，不能绑定地址，零供数也可能来自事件或平台限制，未单独标定 l2_request，结论限于本机 cpu 2。
